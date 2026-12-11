@@ -65,6 +65,8 @@
     .auth-feedback { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: .85rem; display: none; }
     .auth-feedback.error { display: block; background: rgba(239,68,68,.14); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
     .auth-feedback.info { display: block; background: rgba(16,185,129,.14); border: 1px solid rgba(16,185,129,.35); color: #6ee7b7; }
+    .sync-error { display: none; max-width: 960px; margin: 12px auto 0; padding: 10px 14px; border: 1px solid rgba(239,68,68,.35); border-radius: 10px; background: rgba(239,68,68,.12); color: #fca5a5; font-size: .85rem; overflow-wrap: anywhere; }
+    .sync-error.visible { display: block; }
     @media (max-width: 600px) { .stats-grid { grid-template-columns: repeat(2,1fr); } }
   </style>
 </head>
@@ -83,6 +85,7 @@
     <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)" />
   </div>
 </header>
+<div id="syncError" class="sync-error" role="status" aria-live="polite"></div>
 
 <div id="authGate" class="container auth-wrapper">
   <div class="card">
@@ -255,7 +258,13 @@
     el.className = 'auth-feedback ' + type; el.textContent = message;
   }
   function setRecoveryBoxVisible(visible) { const box = document.getElementById('recoveryBox'); if (box) box.style.display = visible ? 'block' : 'none'; }
-  function setSyncBadge(mode, label) { document.getElementById('syncStatus').className = 'sync-pill ' + mode; document.getElementById('syncStatusText').textContent = label; }
+  function setSyncBadge(mode, label, details = '') {
+    document.getElementById('syncStatus').className = 'sync-pill ' + mode;
+    document.getElementById('syncStatusText').textContent = label;
+    const errorEl = document.getElementById('syncError');
+    errorEl.textContent = details ? `Detalhe da sincronização: ${details}` : '';
+    errorEl.classList.toggle('visible', Boolean(details));
+  }
   function getCloudConfig() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || '{}'); } catch (_) {}
@@ -381,25 +390,41 @@
   async function forcePullCloud() {
     if (!supabaseClient || !currentUser?.id) return;
     setSyncBadge('syncing', 'Sincronizando...');
-    const { data, error } = await supabaseClient.from('all3d_state').select('payload, updated_at').eq('user_id', currentUser.id).maybeSingle();
-    if (error) { console.error('Erro RLS ao buscar da nuvem:', error); setSyncBadge('offline', 'Erro RLS/Cloud'); return; }
-    if (data?.payload) {
-      const remoteTs = data.payload.updatedAt || Date.parse(data.updated_at) || 0;
-      if (remoteTs > (state.updatedAt || 0)) {
-        state = { ...createDefaultState(), ...data.payload, sales: Array.isArray(data.payload.sales) ? data.payload.sales : [], settings: { ...createDefaultState().settings, ...(data.payload.settings || {}) } };
-        persistLocalUserState(); syncInputsFromState(); renderAll();
-      } else if ((state.updatedAt || 0) > remoteTs) await pushToCloud();
-      setSyncBadge('synced', 'RLS Tempo real');
-    } else await pushToCloud();
+    try {
+      const { data, error } = await supabaseClient.from('all3d_state').select('payload, updated_at').eq('user_id', currentUser.id).maybeSingle();
+      if (error) {
+        console.error('Erro RLS ao buscar da nuvem:', error);
+        setSyncBadge('offline', 'Erro RLS/Cloud', error.message || 'Falha ao buscar dados.');
+        return;
+      }
+      if (data?.payload) {
+        const remoteTs = data.payload.updatedAt || Date.parse(data.updated_at) || 0;
+        if (remoteTs > (state.updatedAt || 0)) {
+          state = { ...createDefaultState(), ...data.payload, sales: Array.isArray(data.payload.sales) ? data.payload.sales : [], settings: { ...createDefaultState().settings, ...(data.payload.settings || {}) } };
+          persistLocalUserState(); syncInputsFromState(); renderAll();
+        } else if ((state.updatedAt || 0) > remoteTs) await pushToCloud();
+        setSyncBadge('synced', 'RLS Tempo real');
+      } else await pushToCloud();
+    } catch (error) {
+      console.error('Falha de conexão ao buscar da nuvem:', error);
+      setSyncBadge('offline', 'Erro de conexão', error.message || 'Não foi possível conectar ao Supabase.');
+    }
   }
   async function pushToCloud() {
     if (!supabaseClient || !currentUser?.id) return;
     setSyncBadge('syncing', 'Salvando...');
-    const { error } = await supabaseClient.from('all3d_state').upsert({
-      user_id: currentUser.id, payload: state, updated_at: new Date(state.updatedAt || Date.now()).toISOString()
-    }, { onConflict: 'user_id' });
-    if (error) { console.error('Erro RLS ao salvar na nuvem:', error); setSyncBadge('offline', 'Erro RLS'); }
-    else setSyncBadge('synced', 'RLS Tempo real');
+    try {
+      const { error } = await supabaseClient.from('all3d_state').upsert({
+        user_id: currentUser.id, payload: state, updated_at: new Date(state.updatedAt || Date.now()).toISOString()
+      }, { onConflict: 'user_id' });
+      if (error) {
+        console.error('Erro RLS ao salvar na nuvem:', error);
+        setSyncBadge('offline', 'Erro RLS', error.message || 'Falha ao salvar dados.');
+      } else setSyncBadge('synced', 'RLS Tempo real');
+    } catch (error) {
+      console.error('Falha de conexão ao salvar na nuvem:', error);
+      setSyncBadge('offline', 'Erro de conexão', error.message || 'Não foi possível conectar ao Supabase.');
+    }
   }
   function syncInputsFromState() {
     document.getElementById('setWatts').value = state.settings.watts;
