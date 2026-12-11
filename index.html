@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ALL 3D" />
+  <title>ALL 3D — Estoque, Precificação e Vendas</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f1115; --card: #181b22; --card-hover: #1f242d; --border: #2a2f3a;
+      --text: #f1f5f9; --muted: #94a3b8; --primary: #3b82f6; --primary-hover: #2563eb;
+      --accent: #8b5cf6; --success: #10b981; --warning: #f59e0b; --danger: #ef4444; --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 90px; line-height: 1.45; }
+    header { position: sticky; top: 0; z-index: 20; background: rgba(15,17,21,.88); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand,.header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .brand { font-weight: 800; font-size: 1.15rem; letter-spacing: -.5px; }
+    .brand-badge { background: linear-gradient(135deg,var(--primary),var(--accent)); color: white; padding: 4px 10px; border-radius: 8px; font-size: .85rem; }
+    .sync-pill,.user-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 600; padding: 5px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .sync-pill.synced { border-color: rgba(16,185,129,.35); color: var(--success); } .sync-pill.synced .sync-dot { background: var(--success); }
+    .sync-pill.syncing { border-color: rgba(59,130,246,.35); color: var(--primary); } .sync-pill.syncing .sync-dot { background: var(--primary); }
+    .sync-pill.offline { border-color: rgba(245,158,11,.35); color: var(--warning); } .sync-pill.offline .sync-dot { background: var(--warning); }
+    .user-chip { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .container { max-width: 960px; margin: 0 auto; padding: 20px 16px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; margin-bottom: 24px; }
+    .stat-card,.card,.item-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
+    .stat-card { padding: 14px 16px; } .stat-label { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .4px; }
+    .stat-value { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+    .tabs { display: flex; gap: 8px; background: var(--card); padding: 6px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 20px; overflow-x: auto; }
+    .tab-btn { flex: 1; background: transparent; border: 0; color: var(--muted); padding: 10px 14px; border-radius: 8px; font-weight: 600; font-size: .9rem; cursor: pointer; white-space: nowrap; }
+    .tab-btn.active { background: var(--primary); color: white; } .section { display: none; } .section.active { display: block; }
+    .card { padding: 18px; margin-bottom: 18px; } .card-title { font-size: 1.05rem; font-weight: 700; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 12px; } .field { display: flex; flex-direction: column; gap: 5px; }
+    label { font-size: .8rem; color: var(--muted); font-weight: 500; }
+    input,select { background: #111318; border: 1px solid var(--border); color: var(--text); padding: 10px 12px; border-radius: 10px; font-size: .95rem; outline: none; width: 100%; }
+    input:focus,select:focus { border-color: var(--primary); } input[type=color] { padding: 3px; height: 41px; cursor: pointer; }
+    .btn { background: var(--primary); color: white; border: 0; padding: 11px 16px; border-radius: 10px; font-weight: 600; font-size: .9rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn:hover { background: var(--primary-hover); } .btn-sm { padding: 6px 10px; font-size: .8rem; border-radius: 8px; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); } .btn-outline:hover { background: var(--card-hover); }
+    .btn-success { background: var(--success); } .btn-danger { background: rgba(239,68,68,.15); color: var(--danger); border: 1px solid rgba(239,68,68,.3); }
+    .item-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(280px,1fr)); gap: 14px; }
+    .item-card { padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+    .item-header { display: flex; align-items: center; gap: 12px; } .color-dot { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); flex-shrink: 0; }
+    .item-title { font-weight: 700; font-size: 1rem; } .item-sub { font-size: .82rem; color: var(--muted); }
+    .progress-bar { width: 100%; height: 8px; background: #111318; border-radius: 99px; overflow: hidden; margin: 6px 0; }
+    .progress-fill { height: 100%; border-radius: 99px; transition: width .3s ease; }
+    .item-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 8px; border-top: 1px solid var(--border); gap: 6px; }
+    .calc-result { background: linear-gradient(145deg,#1b2232,#151922); border: 1px solid #2e3b55; border-radius: var(--radius); padding: 18px; margin-top: 16px; }
+    .calc-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: .92rem; color: var(--muted); gap: 10px; }
+    .calc-row.total { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 12px; color: var(--text); font-weight: 700; font-size: 1.05rem; }
+    .calc-row.sale { color: var(--success); font-size: 1.3rem; font-weight: 800; }
+    .acc-selector-row { display: flex; gap: 8px; margin-bottom: 8px; } .sales-summary { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 12px; margin-bottom: 18px; }
+    .filter-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; } .filter-bar input { flex: 2; min-width: 200px; } .filter-bar select { flex: 1; min-width: 150px; }
+    .status-badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: .3px; }
+    .st-pendente { background: rgba(245,158,11,.16); color: var(--warning); } .st-producao { background: rgba(59,130,246,.18); color: var(--primary); }
+    .st-pronto { background: rgba(139,92,246,.18); color: #a78bfa; } .st-entregue { background: rgba(16,185,129,.16); color: var(--success); }
+    .sale-metrics { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; background: #111318; border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: .82rem; }
+    .sale-metrics span { color: var(--muted); display: block; font-size: .72rem; } .sale-metrics strong { font-size: .92rem; }
+    .auth-wrapper { max-width: 440px; margin: 36px auto; }
+    .auth-feedback { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: .85rem; display: none; }
+    .auth-feedback.error { display: block; background: rgba(239,68,68,.14); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; }
+    .auth-feedback.info { display: block; background: rgba(16,185,129,.14); border: 1px solid rgba(16,185,129,.35); color: #6ee7b7; }
+    @media (max-width: 600px) { .stats-grid { grid-template-columns: repeat(2,1fr); } }
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="brand-badge">ALL 3D</span><span>Gestão & Custos</span>
+    <span id="syncStatus" class="sync-pill offline" title="Status da sincronização em tempo real"><span class="sync-dot"></span><span id="syncStatusText">Desconectado</span></span>
+    <span id="userBadge" class="user-chip" style="display:none;"></span>
+  </div>
+  <div class="header-actions" id="appHeaderActions" style="display:none;">
+    <button class="btn btn-outline btn-sm" onclick="forcePullCloud()" title="Atualizar agora da nuvem">↻ Sync</button>
+    <button class="btn btn-outline btn-sm" onclick="exportData()" title="Exportar Backup JSON">⬇ Backup</button>
+    <button class="btn btn-outline btn-sm" onclick="document.getElementById('importFile').click()" title="Restaurar Backup JSON">⬆ Restaurar</button>
+    <button class="btn btn-danger btn-sm" onclick="signOutUser()" title="Sair da conta">Sair</button>
+    <input type="file" id="importFile" accept=".json" style="display:none" onchange="importData(event)" />
+  </div>
+</header>
+
+<div id="authGate" class="container auth-wrapper">
+  <div class="card">
+    <div class="card-title">Entrar na sua conta ALL 3D</div>
+    <p class="item-sub" style="margin-bottom:14px;">Seus filamentos, acessórios e histórico de vendas são protegidos por Row Level Security (RLS) e acessíveis apenas para o seu usuário autenticado.</p>
+    <div class="form-grid" style="grid-template-columns:1fr;">
+      <div class="field"><label>E-mail</label><input type="email" id="authEmail" placeholder="seu@email.com" autocomplete="email" /></div>
+      <div class="field"><label>Senha</label><input type="password" id="authPassword" placeholder="••••••••" autocomplete="current-password" /></div>
+    </div>
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn" style="flex:1;" onclick="signInWithEmail()">Entrar</button><button class="btn btn-outline" style="flex:1;" onclick="signUpWithEmail()">Criar Conta</button>
+    </div>
+    <div style="margin-top:10px;text-align:center;"><button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="resetPasswordForEmail()">Esqueci minha senha</button></div>
+    <div id="recoveryBox" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+      <div class="card-title" style="margin-bottom:8px;font-size:.95rem;">Definir nova senha</div>
+      <div class="field"><label>Nova senha (mínimo 6 caracteres)</label><input type="password" id="newRecoveryPassword" placeholder="Digite sua nova senha" autocomplete="new-password" /></div>
+      <div style="margin-top:10px;"><button type="button" class="btn btn-success" style="width:100%;" onclick="updateRecoveredPassword()">Salvar Nova Senha</button></div>
+    </div>
+    <div id="authFeedback" class="auth-feedback"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Configuração do Projeto Supabase</div>
+    <div class="form-grid" style="grid-template-columns:1fr;">
+      <div class="field"><label>Supabase Project URL</label><input type="url" id="authSbUrl" placeholder="https://xxxx.supabase.co" onchange="syncCloudInputs('auth')" /></div>
+      <div class="field"><label>Supabase Anon Key</label><input type="password" id="authSbKey" placeholder="eyJhbGciOi..." onchange="syncCloudInputs('auth')" /></div>
+    </div>
+    <div style="margin-top:12px;"><button class="btn btn-outline btn-sm" onclick="saveCloudConfig()">Salvar Configuração Supabase</button></div>
+  </div>
+</div>
+
+<div id="appContent" class="container" style="display:none;">
+  <div class="stats-grid">
+    <div class="stat-card"><div class="stat-label">Filamento Total</div><div class="stat-value" id="statTotalWeight">0 g</div></div>
+    <div class="stat-card"><div class="stat-label">Valor em Filamentos</div><div class="stat-value" id="statFilamentValue">R$ 0,00</div></div>
+    <div class="stat-card"><div class="stat-label">Valor em Acessórios</div><div class="stat-value" id="statAccessoryValue">R$ 0,00</div></div>
+    <div class="stat-card"><div class="stat-label">Rolos / Itens Baixos</div><div class="stat-value" id="statLowStock" style="color:var(--warning);">0</div></div>
+  </div>
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('filaments',this)">🧵 Filamentos</button>
+    <button class="tab-btn" onclick="switchTab('accessories',this)">🔩 Acessórios</button>
+    <button class="tab-btn" onclick="switchTab('calculator',this)">🧮 Precificação</button>
+    <button class="tab-btn" onclick="switchTab('sales',this)">📦 Vendas & Clientes</button>
+    <button class="tab-btn" onclick="switchTab('settings',this)">⚙️ Conta & Máquina</button>
+  </div>
+  <section id="tab-filaments" class="section active">
+    <div class="card">
+      <div class="card-title">Adicionar Novo Rolo de Filamento</div>
+      <div class="form-grid">
+        <div class="field"><label>Material</label><select id="filMaterial"><option>PLA</option><option>PLA Silk</option><option>PETG</option><option>ABS</option><option>TPU (Flexível)</option><option>ASA</option><option>Resina</option></select></div>
+        <div class="field"><label>Marca / Fabricante</label><input id="filBrand" placeholder="Ex: Voolt3D, 3D Fila, Creality" /></div>
+        <div class="field"><label>Nome da Cor</label><input id="filColorName" placeholder="Ex: Azul Royal, Preto Fosco" /></div>
+        <div class="field"><label>Cor Visual</label><input type="color" id="filColorHex" value="#3b82f6" /></div>
+        <div class="field"><label>Peso Inicial (g)</label><input type="number" id="filInitialWeight" value="1000" min="1" /></div>
+        <div class="field"><label>Peso Atual Restante (g)</label><input type="number" id="filCurrentWeight" value="1000" min="0" /></div>
+        <div class="field"><label>Preço Pago no Rolo (R$)</label><input type="number" id="filPrice" step="0.01" placeholder="115.00" /></div>
+      </div>
+      <div style="margin-top:14px;text-align:right;"><button class="btn" onclick="addFilament()">+ Cadastrar Filamento</button></div>
+    </div><div class="item-list" id="filamentList"></div>
+  </section>
+  <section id="tab-accessories" class="section">
+    <div class="card"><div class="card-title">Adicionar Acessório / Insumo</div>
+      <div class="form-grid">
+        <div class="field"><label>Nome do Item</label><input id="accName" placeholder="Ex: Ímã Neodímio 8x3mm, Argola Chaveiro" /></div>
+        <div class="field"><label>Categoria</label><select id="accCategory"><option>Fixação (Ímãs/Parafusos)</option><option>Acabamento (Cola/Tinta/Lixa)</option><option>Peças Máquina (Bicos/Mesa)</option><option>Embalagem</option><option>Eletrônica (LED/Fios)</option></select></div>
+        <div class="field"><label>Quantidade em Estoque</label><input type="number" id="accQty" value="50" min="0" /></div>
+        <div class="field"><label>Custo Unitário (R$)</label><input type="number" id="accCost" step="0.01" placeholder="0.45" /></div>
+      </div>
+      <div style="margin-top:14px;text-align:right;"><button class="btn" onclick="addAccessory()">+ Cadastrar Acessório</button></div>
+    </div><div class="item-list" id="accessoryList"></div>
+  </section>
+  <section id="tab-calculator" class="section">
+    <div class="card"><div class="card-title">Calculadora de Custo e Preço de Venda</div>
+      <div class="form-grid">
+        <div class="field"><label>Nome do Projeto / Peça</label><input id="calcName" placeholder="Ex: Logo ALL 3D Relevo" /></div>
+        <div class="field"><label>Filamento do Estoque</label><select id="calcFilament" onchange="calculatePrice()"></select></div>
+        <div class="field"><label>Peso Fatiado (gramas)</label><input type="number" id="calcGrams" value="85" min="0" oninput="calculatePrice()" /></div>
+        <div class="field"><label>Tempo de Impressão (Horas)</label><input type="number" id="calcHours" value="3" min="0" step="0.1" oninput="calculatePrice()" /></div>
+        <div class="field"><label>Tempo Extra (Minutos)</label><input type="number" id="calcMinutes" value="30" min="0" max="59" oninput="calculatePrice()" /></div>
+        <div class="field"><label>Taxa de Falha / Perda (%)</label><input type="number" id="calcWaste" value="10" min="0" oninput="calculatePrice()" /></div>
+        <div class="field"><label>Margem de Lucro Desejada (%)</label><input type="number" id="calcMargin" value="150" min="0" oninput="calculatePrice()" /></div>
+        <div class="field"><label>Taxa Marketplace / Cartão (%)</label><input type="number" id="calcTax" value="0" min="0" max="90" oninput="calculatePrice()" /></div>
+      </div>
+      <div style="margin-top:16px;"><label style="display:block;margin-bottom:8px;">Acessórios Inclusos na Peça (Opcional)</label><div id="calcAccessoriesContainer"></div><button class="btn btn-outline btn-sm" onclick="addCalcAccessoryRow()">+ Adicionar Acessório ao Cálculo</button></div>
+      <div class="calc-result">
+        <div class="calc-row"><span>Custo de Filamento (+ perda):</span><span id="resFilamentCost">R$ 0,00</span></div>
+        <div class="calc-row"><span>Energia Elétrica + Depreciação:</span><span id="resMachineCost">R$ 0,00</span></div>
+        <div class="calc-row"><span>Acessórios e Insumos:</span><span id="resAccCost">R$ 0,00</span></div>
+        <div class="calc-row total"><span>CUSTO TOTAL DE PRODUÇÃO:</span><span id="resTotalCost">R$ 0,00</span></div>
+        <div class="calc-row"><span>Lucro Líquido Estimado:</span><span id="resProfit" style="color:var(--primary);font-weight:600;">R$ 0,00</span></div>
+        <div class="calc-row total sale"><span>PREÇO SUGERIDO DE VENDA:</span><span id="resSalePrice">R$ 0,00</span></div>
+        <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-outline" style="flex:1;" onclick="deductFromStock(false)">📉 Apenas Dar Baixa no Estoque</button>
+          <button class="btn btn-success" style="flex:1;" onclick="deductFromStock(true)">✅ Produzir, Baixar e Registrar Venda</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="tab-sales" class="section">
+    <div class="sales-summary">
+      <div class="stat-card"><div class="stat-label">Faturamento Total</div><div class="stat-value" id="saleStatRevenue">R$ 0,00</div></div>
+      <div class="stat-card"><div class="stat-label">Lucro Líquido Total</div><div class="stat-value" id="saleStatProfit" style="color:var(--success);">R$ 0,00</div></div>
+      <div class="stat-card"><div class="stat-label">Pedidos Entregues</div><div class="stat-value" id="saleStatDelivered">0</div></div>
+      <div class="stat-card"><div class="stat-label">Em Aberto / Produção</div><div class="stat-value" id="saleStatOpen" style="color:var(--warning);">0</div></div>
+    </div>
+    <div class="card"><div class="card-title">Registrar Impressão / Pedido de Cliente</div>
+      <div class="form-grid">
+        <div class="field"><label>Cliente</label><input id="saleClient" placeholder="Nome do cliente ou empresa" /></div>
+        <div class="field"><label>Telefone / WhatsApp</label><input id="saleContact" placeholder="(73) 99999-0000" /></div>
+        <div class="field"><label>Peça / Projeto Produzido</label><input id="saleProject" placeholder="Ex: Suporte de Parede + 2 Ímãs" /></div>
+        <div class="field"><label>Quantidade</label><input type="number" id="saleQty" value="1" min="1" /></div>
+        <div class="field"><label>Valor Cobrado Total (R$)</label><input type="number" id="saleCharged" step="0.01" placeholder="45.00" oninput="syncSaleProfitPreview()" /></div>
+        <div class="field"><label>Custo Total de Produção (R$)</label><input type="number" id="saleCost" step="0.01" placeholder="14.50" oninput="syncSaleProfitPreview()" /></div>
+        <div class="field"><label>Status de Entrega</label><select id="saleStatus"><option>Pendente</option><option>Em Produção</option><option>Pronto</option><option>Entregue</option></select></div>
+        <div class="field"><label>Lucro Líquido Calculado</label><input type="text" id="saleProfitPreview" value="R$ 0,00" readonly style="background:#181b22;color:var(--success);font-weight:700;" /></div>
+      </div><div style="margin-top:14px;text-align:right;"><button class="btn" onclick="addSale()">+ Salvar no Histórico</button></div>
+    </div>
+    <div class="filter-bar">
+      <input type="search" id="saleSearch" placeholder="Buscar por cliente, contato ou peça..." oninput="renderSales()" />
+      <select id="saleFilterStatus" onchange="renderSales()"><option value="ALL">Todos os status</option><option>Pendente</option><option>Em Produção</option><option>Pronto</option><option>Entregue</option></select>
+      <button class="btn btn-outline btn-sm" onclick="exportSalesCsv()" title="Exportar CSV para Excel e Numbers">📊 Exportar CSV</button>
+    </div><div class="item-list" id="salesList"></div>
+  </section>
+  <section id="tab-settings" class="section">
+    <div class="card"><div class="card-title">Conexão Supabase & Segurança RLS</div>
+      <div class="form-grid">
+        <div class="field"><label>Supabase Project URL</label><input type="url" id="sbUrl" placeholder="https://xxxx.supabase.co" onchange="syncCloudInputs('set')" /></div>
+        <div class="field"><label>Supabase Anon Key</label><input type="password" id="sbKey" placeholder="eyJhbGciOi..." onchange="syncCloudInputs('set')" /></div>
+      </div><div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;"><button class="btn btn-sm" onclick="saveCloudConfig()">Salvar e Reconectar</button><button class="btn btn-outline btn-sm" onclick="pushToCloud()">Enviar Estado Atual para Nuvem</button></div>
+    </div>
+    <div class="card"><div class="card-title">Parâmetros da Impressora e Energia</div>
+      <div class="form-grid">
+        <div class="field"><label>Consumo Médio da Impressora (Watts)</label><input type="number" id="setWatts" value="150" onchange="saveSettings()" /></div>
+        <div class="field"><label>Tarifa de Energia (R$ / kWh)</label><input type="number" id="setKwhPrice" step="0.01" value="0.95" onchange="saveSettings()" /></div>
+        <div class="field"><label>Desgaste / Manutenção por Hora (R$)</label><input type="number" id="setWearHour" step="0.10" value="1.50" onchange="saveSettings()" /></div>
+      </div>
+      <p style="color:var(--muted);font-size:.85rem;margin-top:14px;">💡 <strong>iPhone / iPad / Mac:</strong> abra no Safari e toque em <strong>Compartilhar → Adicionar à Tela de Início</strong> para usar como app em tela cheia com login persistente e sincronização em tempo real.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+  const SUPABASE_CONFIG = { url: '', anonKey: '' };
+  const STORAGE_PREFIX = 'all3d_manager_data_rls_v1_';
+  const CLOUD_CFG_KEY = 'all3d_supabase_auth_cfg_v1';
+  const deviceId = (() => {
+    const k = 'all3d_device_id'; let id = localStorage.getItem(k);
+    if (!id) { id = 'dev_' + Math.random().toString(36).slice(2, 10); localStorage.setItem(k, id); }
+    return id;
+  })();
+  function createDefaultState() {
+    return {
+      updatedAt: Date.now(), lastWriter: deviceId,
+      filaments: [
+        { id: 1, material: 'PLA', brand: 'Voolt3D', colorName: 'Azul Royal', colorHex: '#2563eb', initialWeight: 1000, currentWeight: 820, price: 115 },
+        { id: 2, material: 'PLA', brand: '3D Fila', colorName: 'Branco Neve', colorHex: '#f8fafc', initialWeight: 1000, currentWeight: 450, price: 109.9 },
+        { id: 3, material: 'PETG', brand: 'Creality', colorName: 'Preto', colorHex: '#1e293b', initialWeight: 1000, currentWeight: 160, price: 129 }
+      ],
+      accessories: [
+        { id: 101, name: 'Ímã Neodímio 8x3mm', category: 'Fixação (Ímãs/Parafusos)', qty: 80, cost: .45 },
+        { id: 102, name: 'Cola Instantânea TekBond', category: 'Acabamento (Cola/Tinta/Lixa)', qty: 4, cost: 12.5 },
+        { id: 103, name: 'Bico Brass 0.4mm', category: 'Peças Máquina (Bicos/Mesa)', qty: 6, cost: 8 }
+      ],
+      sales: [], settings: { watts: 150, kwhPrice: .95, wearHour: 1.5 }
+    };
+  }
+  let state = createDefaultState(), supabaseClient = null, realtimeChannel = null, currentUser = null, isPasswordRecoveryFlow = false;
+  function showAuthFeedback(type, message) {
+    const el = document.getElementById('authFeedback');
+    if (!message) { el.className = 'auth-feedback'; el.textContent = ''; return; }
+    el.className = 'auth-feedback ' + type; el.textContent = message;
+  }
+  function setRecoveryBoxVisible(visible) { const box = document.getElementById('recoveryBox'); if (box) box.style.display = visible ? 'block' : 'none'; }
+  function setSyncBadge(mode, label) { document.getElementById('syncStatus').className = 'sync-pill ' + mode; document.getElementById('syncStatusText').textContent = label; }
+  function getCloudConfig() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || '{}'); } catch (_) {}
+    return { url: (saved.url || SUPABASE_CONFIG.url || '').trim(), anonKey: (saved.anonKey || SUPABASE_CONFIG.anonKey || '').trim() };
+  }
+  function syncCloudInputs(source) {
+    const urlInput = document.getElementById(source === 'auth' ? 'authSbUrl' : 'sbUrl');
+    const keyInput = document.getElementById(source === 'auth' ? 'authSbKey' : 'sbKey');
+    const otherUrl = document.getElementById(source === 'auth' ? 'sbUrl' : 'authSbUrl');
+    const otherKey = document.getElementById(source === 'auth' ? 'sbKey' : 'authSbKey');
+    if (otherUrl) otherUrl.value = urlInput.value; if (otherKey) otherKey.value = keyInput.value;
+  }
+  function saveCloudConfig() {
+    const urlVal = (document.getElementById('sbUrl')?.value || document.getElementById('authSbUrl')?.value || '').trim();
+    const keyVal = (document.getElementById('sbKey')?.value || document.getElementById('authSbKey')?.value || '').trim();
+    localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify({ url: urlVal, anonKey: keyVal })); initSupabaseClient();
+  }
+  function userStorageKey(uid) { return `${STORAGE_PREFIX}${uid || 'guest'}`; }
+  function loadLocalUserState(uid) {
+    const raw = localStorage.getItem(userStorageKey(uid));
+    if (!raw) { state = createDefaultState(); return; }
+    try {
+      const parsed = JSON.parse(raw);
+      state = { ...createDefaultState(), ...parsed, sales: Array.isArray(parsed.sales) ? parsed.sales : [], settings: { ...createDefaultState().settings, ...(parsed.settings || {}) } };
+    } catch (_) { state = createDefaultState(); }
+  }
+  function persistLocalUserState() { if (currentUser?.id) localStorage.setItem(userStorageKey(currentUser.id), JSON.stringify(state)); }
+  async function teardownRealtime() { if (realtimeChannel && supabaseClient) { await supabaseClient.removeChannel(realtimeChannel); realtimeChannel = null; } }
+  async function initSupabaseClient() {
+    await teardownRealtime(); const cfg = getCloudConfig();
+    if (!cfg.url || !cfg.anonKey || !window.supabase) {
+      supabaseClient = null; currentUser = null; updateAuthUI(); setSyncBadge('offline', 'Configure Supabase'); return;
+    }
+    supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+    if (!supabaseClient.__all3dAuthListenerAttached) {
+      supabaseClient.__all3dAuthListenerAttached = true;
+      supabaseClient.auth.onAuthStateChange(async (event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          isPasswordRecoveryFlow = true; currentUser = session?.user || null; updateAuthUI(); setRecoveryBoxVisible(true);
+          showAuthFeedback('info', 'Link de recuperação confirmado. Digite sua nova senha abaixo.'); return;
+        }
+        const nextUser = session?.user || null, userChanged = nextUser?.id !== currentUser?.id;
+        currentUser = nextUser; updateAuthUI();
+        if (!currentUser) { await teardownRealtime(); setSyncBadge('offline', 'Desconectado'); return; }
+        if (isPasswordRecoveryFlow) return;
+        if (userChanged) { loadLocalUserState(currentUser.id); syncInputsFromState(); renderAll(); }
+        await subscribeRealtimeForUser();
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || userChanged) await forcePullCloud();
+      });
+    }
+    const { data } = await supabaseClient.auth.getSession();
+    currentUser = data?.session?.user || null; updateAuthUI();
+    if (currentUser && !isPasswordRecoveryFlow) {
+      loadLocalUserState(currentUser.id); syncInputsFromState(); renderAll(); await subscribeRealtimeForUser(); await forcePullCloud();
+    } else if (!currentUser) setSyncBadge('offline', 'Faça login');
+  }
+  function updateAuthUI() {
+    const authGate = document.getElementById('authGate'), appContent = document.getElementById('appContent');
+    const headerActions = document.getElementById('appHeaderActions'), userBadge = document.getElementById('userBadge');
+    if (currentUser && !isPasswordRecoveryFlow) {
+      authGate.style.display = 'none'; appContent.style.display = 'block'; headerActions.style.display = 'flex';
+      userBadge.style.display = 'inline-block'; userBadge.textContent = currentUser.email || currentUser.id; userBadge.title = currentUser.email || currentUser.id; showAuthFeedback(null, '');
+    } else { authGate.style.display = 'block'; appContent.style.display = 'none'; headerActions.style.display = 'none'; userBadge.style.display = 'none'; }
+  }
+  async function signInWithEmail() {
+    if (!supabaseClient) { saveCloudConfig(); if (!supabaseClient) return showAuthFeedback('error', 'Informe a URL e a Anon Key do Supabase primeiro.'); }
+    const email = document.getElementById('authEmail').value.trim(), password = document.getElementById('authPassword').value;
+    if (!email || !password) return showAuthFeedback('error', 'Preencha e-mail e senha.');
+    isPasswordRecoveryFlow = false; setRecoveryBoxVisible(false); showAuthFeedback('info', 'Autenticando...');
+    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) showAuthFeedback('error', error.message || 'Falha ao entrar.');
+  }
+  async function signUpWithEmail() {
+    if (!supabaseClient) { saveCloudConfig(); if (!supabaseClient) return showAuthFeedback('error', 'Informe a URL e a Anon Key do Supabase primeiro.'); }
+    const email = document.getElementById('authEmail').value.trim(), password = document.getElementById('authPassword').value;
+    if (!email || !password || password.length < 6) return showAuthFeedback('error', 'Informe um e-mail válido e senha com pelo menos 6 caracteres.');
+    isPasswordRecoveryFlow = false; setRecoveryBoxVisible(false); showAuthFeedback('info', 'Criando conta...');
+    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+    if (error) return showAuthFeedback('error', error.message || 'Não foi possível criar a conta.');
+    if (!data.session) showAuthFeedback('info', 'Conta criada! Verifique seu e-mail para confirmar o cadastro e depois faça login.');
+  }
+  async function resetPasswordForEmail() {
+    if (!supabaseClient) { saveCloudConfig(); if (!supabaseClient) return showAuthFeedback('error', 'Informe a URL e a Anon Key do Supabase primeiro.'); }
+    const email = document.getElementById('authEmail').value.trim();
+    if (!email) return showAuthFeedback('error', 'Digite o seu e-mail no campo acima para receber o link de recuperação.');
+    showAuthFeedback('info', 'Enviando e-mail de recuperação de senha...');
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.href.split('#')[0] });
+    if (error) return showAuthFeedback('error', error.message || 'Não foi possível enviar o e-mail de recuperação.');
+    showAuthFeedback('info', `E-mail de recuperação enviado para ${email}. Abra o link no seu e-mail para redefinir a senha.`);
+  }
+  async function updateRecoveredPassword() {
+    if (!supabaseClient) return showAuthFeedback('error', 'Conexão Supabase não inicializada.');
+    const nextPassword = document.getElementById('newRecoveryPassword').value;
+    if (!nextPassword || nextPassword.length < 6) return showAuthFeedback('error', 'A nova senha deve ter pelo menos 6 caracteres.');
+    showAuthFeedback('info', 'Atualizando senha...');
+    const { error } = await supabaseClient.auth.updateUser({ password: nextPassword });
+    if (error) return showAuthFeedback('error', error.message || 'Não foi possível atualizar a senha.');
+    isPasswordRecoveryFlow = false; document.getElementById('newRecoveryPassword').value = ''; setRecoveryBoxVisible(false); updateAuthUI();
+    if (currentUser) { loadLocalUserState(currentUser.id); syncInputsFromState(); renderAll(); await subscribeRealtimeForUser(); await forcePullCloud(); }
+  }
+  async function signOutUser() {
+    isPasswordRecoveryFlow = false; setRecoveryBoxVisible(false); await teardownRealtime();
+    if (supabaseClient) await supabaseClient.auth.signOut();
+    currentUser = null; updateAuthUI(); setSyncBadge('offline', 'Desconectado');
+  }
+  async function subscribeRealtimeForUser() {
+    if (!supabaseClient || !currentUser?.id) return;
+    await teardownRealtime();
+    realtimeChannel = supabaseClient.channel(`all3d-rls-${currentUser.id}`).on('postgres_changes', {
+      event: '*', schema: 'public', table: 'all3d_state', filter: `user_id=eq.${currentUser.id}`
+    }, payload => {
+      const remotePayload = payload.new?.payload; if (!remotePayload) return;
+      if (remotePayload.lastWriter === deviceId) { setSyncBadge('synced', 'RLS Tempo real'); return; }
+      if ((remotePayload.updatedAt || 0) >= (state.updatedAt || 0)) {
+        state = { ...createDefaultState(), ...remotePayload, sales: Array.isArray(remotePayload.sales) ? remotePayload.sales : [], settings: { ...createDefaultState().settings, ...(remotePayload.settings || {}) } };
+        persistLocalUserState(); syncInputsFromState(); renderAll(); setSyncBadge('synced', 'Atualizado agora');
+      }
+    }).subscribe(status => {
+      if (status === 'SUBSCRIBED') setSyncBadge('synced', 'RLS Tempo real');
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setSyncBadge('offline', 'Reconectando...');
+    });
+  }
+  async function forcePullCloud() {
+    if (!supabaseClient || !currentUser?.id) return;
+    setSyncBadge('syncing', 'Sincronizando...');
+    const { data, error } = await supabaseClient.from('all3d_state').select('payload, updated_at').eq('user_id', currentUser.id).maybeSingle();
+    if (error) { console.error('Erro RLS ao buscar da nuvem:', error); setSyncBadge('offline', 'Erro RLS/Cloud'); return; }
+    if (data?.payload) {
+      const remoteTs = data.payload.updatedAt || Date.parse(data.updated_at) || 0;
+      if (remoteTs > (state.updatedAt || 0)) {
+        state = { ...createDefaultState(), ...data.payload, sales: Array.isArray(data.payload.sales) ? data.payload.sales : [], settings: { ...createDefaultState().settings, ...(data.payload.settings || {}) } };
+        persistLocalUserState(); syncInputsFromState(); renderAll();
+      } else if ((state.updatedAt || 0) > remoteTs) await pushToCloud();
+      setSyncBadge('synced', 'RLS Tempo real');
+    } else await pushToCloud();
+  }
+  async function pushToCloud() {
+    if (!supabaseClient || !currentUser?.id) return;
+    setSyncBadge('syncing', 'Salvando...');
+    const { error } = await supabaseClient.from('all3d_state').upsert({
+      user_id: currentUser.id, payload: state, updated_at: new Date(state.updatedAt || Date.now()).toISOString()
+    }, { onConflict: 'user_id' });
+    if (error) { console.error('Erro RLS ao salvar na nuvem:', error); setSyncBadge('offline', 'Erro RLS'); }
+    else setSyncBadge('synced', 'RLS Tempo real');
+  }
+  function syncInputsFromState() {
+    document.getElementById('setWatts').value = state.settings.watts;
+    document.getElementById('setKwhPrice').value = state.settings.kwhPrice;
+    document.getElementById('setWearHour').value = state.settings.wearHour;
+  }
+  function loadData() {
+    const cfg = getCloudConfig();
+    ['authSbUrl','sbUrl'].forEach(id => { const el = document.getElementById(id); if (el) el.value = cfg.url; });
+    ['authSbKey','sbKey'].forEach(id => { const el = document.getElementById(id); if (el) el.value = cfg.anonKey; });
+    syncSaleProfitPreview(); initSupabaseClient();
+  }
+  function saveData() { state.updatedAt = Date.now(); state.lastWriter = deviceId; persistLocalUserState(); renderAll(); pushToCloud(); }
+  function formatBRL(val) { return (Number(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+  function switchTab(tabName, btn) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + tabName).classList.add('active');
+    if (btn) btn.classList.add('active');
+    else { const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick')?.includes(`'${tabName}'`)); if (targetBtn) targetBtn.classList.add('active'); }
+    if (tabName === 'calculator') { updateCalculatorSelects(); calculatePrice(); }
+    else if (tabName === 'sales') renderSales();
+  }
+  function addFilament() {
+    const material = document.getElementById('filMaterial').value, brand = document.getElementById('filBrand').value.trim() || 'Genérico';
+    const colorName = document.getElementById('filColorName').value.trim() || 'Sem nome', colorHex = document.getElementById('filColorHex').value;
+    const initialWeight = parseFloat(document.getElementById('filInitialWeight').value) || 1000;
+    const currentWeight = parseFloat(document.getElementById('filCurrentWeight').value) || 0, price = parseFloat(document.getElementById('filPrice').value) || 0;
+    state.filaments.unshift({ id: Date.now(), material, brand, colorName, colorHex, initialWeight, currentWeight, price });
+    document.getElementById('filColorName').value = ''; saveData();
+  }
+  function adjustFilament(id, delta) { const fil = state.filaments.find(f => f.id === id); if (!fil) return; fil.currentWeight = Math.max(0, fil.currentWeight + delta); saveData(); }
+  function deleteFilament(id) { if (!confirm('Remover este rolo de filamento?')) return; state.filaments = state.filaments.filter(f => f.id !== id); saveData(); }
+  function addAccessory() {
+    const name = document.getElementById('accName').value.trim(); if (!name) return alert('Informe o nome do acessório.');
+    const category = document.getElementById('accCategory').value, qty = parseInt(document.getElementById('accQty').value) || 0, cost = parseFloat(document.getElementById('accCost').value) || 0;
+    state.accessories.unshift({ id: Date.now(), name, category, qty, cost }); document.getElementById('accName').value = ''; saveData();
+  }
+  function adjustAccessory(id, delta) { const acc = state.accessories.find(a => a.id === id); if (!acc) return; acc.qty = Math.max(0, acc.qty + delta); saveData(); }
+  function deleteAccessory(id) { if (!confirm('Remover este acessório?')) return; state.accessories = state.accessories.filter(a => a.id !== id); saveData(); }
+  function saveSettings() {
+    state.settings.watts = parseFloat(document.getElementById('setWatts').value) || 150;
+    state.settings.kwhPrice = parseFloat(document.getElementById('setKwhPrice').value) || .95;
+    state.settings.wearHour = parseFloat(document.getElementById('setWearHour').value) || 1.5; saveData();
+  }
+  function renderAll() {
+    let totalGrams = 0, totalFilValue = 0, lowCount = 0;
+    state.filaments.forEach(f => { totalGrams += f.currentWeight; const costPerGram = f.initialWeight > 0 ? f.price / f.initialWeight : 0; totalFilValue += f.currentWeight * costPerGram; if (f.currentWeight <= 200) lowCount++; });
+    let totalAccValue = 0;
+    state.accessories.forEach(a => { totalAccValue += a.qty * a.cost; if (a.qty <= 5) lowCount++; });
+    document.getElementById('statTotalWeight').textContent = totalGrams >= 1000 ? (totalGrams / 1000).toFixed(2) + ' kg' : totalGrams + ' g';
+    document.getElementById('statFilamentValue').textContent = formatBRL(totalFilValue);
+    document.getElementById('statAccessoryValue').textContent = formatBRL(totalAccValue);
+    document.getElementById('statLowStock').textContent = lowCount;
+    document.getElementById('filamentList').innerHTML = state.filaments.map(f => {
+      const pct = Math.min(100, Math.round((f.currentWeight / f.initialWeight) * 100));
+      const barColor = pct <= 20 ? 'var(--danger)' : pct <= 45 ? 'var(--warning)' : 'var(--success)';
+      const costKg = f.initialWeight > 0 ? f.price / (f.initialWeight / 1000) : 0;
+      return `<div class="item-card"><div><div class="item-header"><div class="color-dot" style="background:${f.colorHex}"></div><div><div class="item-title">${f.material} — ${f.colorName}</div><div class="item-sub">${f.brand} • ${formatBRL(costKg)}/kg</div></div></div><div style="margin-top:12px;"><div style="display:flex;justify-content:space-between;font-size:.85rem;"><span>Restante: <strong>${f.currentWeight}g</strong> / ${f.initialWeight}g</span><span style="color:${barColor};font-weight:700;">${pct}%</span></div><div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:${barColor};"></div></div></div></div><div class="item-footer"><div style="display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="adjustFilament(${f.id},-50)">-50g</button><button class="btn btn-outline btn-sm" onclick="adjustFilament(${f.id},50)">+50g</button></div><button class="btn btn-danger btn-sm" onclick="deleteFilament(${f.id})">Excluir</button></div></div>`;
+    }).join('');
+    document.getElementById('accessoryList').innerHTML = state.accessories.map(a =>
+      `<div class="item-card"><div><div class="item-title">${a.name}</div><div class="item-sub">${a.category}</div><div style="margin-top:10px;display:flex;justify-content:space-between;font-size:.9rem;"><span>Estoque: <strong style="color:${a.qty <= 5 ? 'var(--warning)' : 'var(--text)'}">${a.qty} un</strong></span><span>Unitário: <strong>${formatBRL(a.cost)}</strong></span></div></div><div class="item-footer"><div style="display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="adjustAccessory(${a.id},-1)">-1</button><button class="btn btn-outline btn-sm" onclick="adjustAccessory(${a.id},1)">+1</button></div><button class="btn btn-danger btn-sm" onclick="deleteAccessory(${a.id})">Excluir</button></div></div>`
+    ).join('');
+    updateCalculatorSelects(); calculatePrice(); renderSales();
+  }
+  function updateCalculatorSelects() {
+    const sel = document.getElementById('calcFilament'), currentVal = sel.value;
+    sel.innerHTML = state.filaments.map(f => {
+      const costPerGram = f.initialWeight > 0 ? f.price / f.initialWeight : 0;
+      return `<option value="${f.id}">${f.material} ${f.colorName} (${f.brand}) — ${formatBRL(costPerGram * 1000)}/kg [${f.currentWeight}g]</option>`;
+    }).join('');
+    if (currentVal && state.filaments.some(f => f.id == currentVal)) sel.value = currentVal;
+  }
+  function addCalcAccessoryRow() {
+    if (!state.accessories.length) return alert('Cadastre acessórios primeiro na aba Acessórios.');
+    const container = document.getElementById('calcAccessoriesContainer'), row = document.createElement('div'); row.className = 'acc-selector-row';
+    row.innerHTML = `<select class="calc-acc-select" onchange="calculatePrice()" style="flex:2;">${state.accessories.map(a => `<option value="${a.id}">${a.name} (${formatBRL(a.cost)}/un)</option>`).join('')}</select><input type="number" class="calc-acc-qty" value="1" min="1" oninput="calculatePrice()" style="flex:1;" /><button class="btn btn-danger btn-sm" onclick="this.parentElement.remove();calculatePrice();">✕</button>`;
+    container.appendChild(row); calculatePrice();
+  }
+  function calculatePrice() {
+    const filId = parseInt(document.getElementById('calcFilament').value), fil = state.filaments.find(f => f.id === filId);
+    const grams = parseFloat(document.getElementById('calcGrams').value) || 0, hours = parseFloat(document.getElementById('calcHours').value) || 0;
+    const minutes = parseFloat(document.getElementById('calcMinutes').value) || 0, wastePct = parseFloat(document.getElementById('calcWaste').value) || 0;
+    const marginPct = parseFloat(document.getElementById('calcMargin').value) || 0, taxPct = parseFloat(document.getElementById('calcTax').value) || 0;
+    const totalHours = hours + minutes / 60, effectiveGrams = grams * (1 + wastePct / 100);
+    const filamentCost = effectiveGrams * (fil && fil.initialWeight > 0 ? fil.price / fil.initialWeight : 0);
+    const machineCost = (state.settings.watts / 1000 * totalHours * state.settings.kwhPrice) + totalHours * state.settings.wearHour;
+    let accCost = 0;
+    document.querySelectorAll('.acc-selector-row').forEach(row => {
+      const acc = state.accessories.find(a => a.id === parseInt(row.querySelector('.calc-acc-select').value));
+      if (acc) accCost += acc.cost * (parseFloat(row.querySelector('.calc-acc-qty').value) || 0);
+    });
+    const totalCost = filamentCost + machineCost + accCost, priceBeforeTax = totalCost * (1 + marginPct / 100);
+    const finalSalePrice = priceBeforeTax / Math.max(.1, 1 - taxPct / 100), netProfit = finalSalePrice * (1 - taxPct / 100) - totalCost;
+    document.getElementById('resFilamentCost').textContent = formatBRL(filamentCost);
+    document.getElementById('resMachineCost').textContent = formatBRL(machineCost);
+    document.getElementById('resAccCost').textContent = formatBRL(accCost);
+    document.getElementById('resTotalCost').textContent = formatBRL(totalCost);
+    document.getElementById('resProfit').textContent = formatBRL(netProfit);
+    document.getElementById('resSalePrice').textContent = formatBRL(finalSalePrice);
+    return { fil, grams, effectiveGrams, totalCost, finalSalePrice };
+  }
+  function deductFromStock(openSaleForm = false) {
+    const { fil, effectiveGrams, totalCost, finalSalePrice } = calculatePrice();
+    if (!fil) return alert('Selecione um filamento válido.');
+    const usedGrams = Math.round(effectiveGrams);
+    if (fil.currentWeight < usedGrams && !confirm(`Estoque insuficiente (${fil.currentWeight}g disponíveis para ${usedGrams}g necessários). Deseja zerar o rolo mesmo assim?`)) return;
+    fil.currentWeight = Math.max(0, fil.currentWeight - usedGrams);
+    document.querySelectorAll('.acc-selector-row').forEach(row => {
+      const acc = state.accessories.find(a => a.id === parseInt(row.querySelector('.calc-acc-select').value));
+      const qty = parseInt(row.querySelector('.calc-acc-qty').value) || 0;
+      if (acc) acc.qty = Math.max(0, acc.qty - qty);
+    });
+    const projectName = document.getElementById('calcName').value.trim() || `${fil.material} ${fil.colorName}`; saveData();
+    if (openSaleForm) {
+      document.getElementById('saleProject').value = projectName; document.getElementById('saleCost').value = totalCost.toFixed(2);
+      document.getElementById('saleCharged').value = finalSalePrice.toFixed(2); syncSaleProfitPreview(); switchTab('sales');
+      document.getElementById('saleClient').focus();
+    } else alert(`Baixa realizada e sincronizada! ${usedGrams}g abatidos de ${fil.material} ${fil.colorName}.`);
+  }
+  function syncSaleProfitPreview() {
+    const profit = (parseFloat(document.getElementById('saleCharged').value) || 0) - (parseFloat(document.getElementById('saleCost').value) || 0);
+    const el = document.getElementById('saleProfitPreview'); el.value = formatBRL(profit); el.style.color = profit >= 0 ? 'var(--success)' : 'var(--danger)';
+  }
+  function addSale() {
+    const client = document.getElementById('saleClient').value.trim() || 'Cliente Avulso', contact = document.getElementById('saleContact').value.trim();
+    const project = document.getElementById('saleProject').value.trim(); if (!project) return alert('Informe a peça ou projeto vendido.');
+    const qty = Math.max(1, parseInt(document.getElementById('saleQty').value) || 1), charged = parseFloat(document.getElementById('saleCharged').value) || 0;
+    const cost = parseFloat(document.getElementById('saleCost').value) || 0, status = document.getElementById('saleStatus').value;
+    state.sales.unshift({ id: Date.now(), date: new Date().toLocaleDateString('pt-BR'), client, contact, project, qty, charged, cost, netProfit: charged - cost, status });
+    ['saleClient','saleContact','saleProject','saleCharged','saleCost'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('saleQty').value = '1'; syncSaleProfitPreview(); saveData();
+  }
+  function updateSaleStatus(id, newStatus) { const sale = state.sales.find(s => s.id === id); if (!sale) return; sale.status = newStatus; saveData(); }
+  function deleteSale(id) { if (!confirm('Excluir este registro do histórico de vendas?')) return; state.sales = state.sales.filter(s => s.id !== id); saveData(); }
+  function getStatusBadgeClass(status) { return status === 'Em Produção' ? 'st-producao' : status === 'Pronto' ? 'st-pronto' : status === 'Entregue' ? 'st-entregue' : 'st-pendente'; }
+  function getFilteredSales() {
+    const sales = Array.isArray(state.sales) ? state.sales : [], query = (document.getElementById('saleSearch')?.value || '').toLowerCase().trim();
+    const filterStatus = document.getElementById('saleFilterStatus')?.value || 'ALL';
+    return sales.filter(s => (filterStatus === 'ALL' || s.status === filterStatus) && (!query || `${s.client || ''} ${s.contact || ''} ${s.project || ''}`.toLowerCase().includes(query)));
+  }
+  function formatCsvDecimal(val) { return (Number(val) || 0).toFixed(2).replace('.', ','); }
+  function escapeCsvCell(val) { let str = String(val ?? ''); if (/^[=+\-@]/.test(str)) str = "'" + str; return `"${str.replace(/"/g, '""')}"`; }
+  function exportSalesCsv() {
+    const filtered = getFilteredSales(), allSales = Array.isArray(state.sales) ? state.sales : [], rowsToExport = filtered.length ? filtered : allSales;
+    if (!rowsToExport.length) return alert('Não há vendas para exportar no histórico.');
+    const headers = ['Data','Cliente','Contato','Projeto / Peça','Quantidade','Valor Cobrado (R$)','Custo Total (R$)','Lucro Líquido (R$)','Status'];
+    const lines = [headers.map(escapeCsvCell).join(';')];
+    rowsToExport.forEach(s => {
+      const charged = Number(s.charged) || 0, cost = Number(s.cost) || 0, profit = typeof s.netProfit === 'number' ? s.netProfit : charged - cost;
+      lines.push([s.date || '',s.client || '',s.contact || '',s.project || '',s.qty || 1,formatCsvDecimal(charged),formatCsvDecimal(cost),formatCsvDecimal(profit),s.status || 'Pendente'].map(escapeCsvCell).join(';'));
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = `all3d-vendas-clientes-${new Date().toISOString().slice(0,10)}.csv`; a.click(); URL.revokeObjectURL(url);
+  }
+  function renderSales() {
+    const sales = Array.isArray(state.sales) ? state.sales : [];
+    let totalRevenue = 0, totalProfit = 0, deliveredCount = 0, openCount = 0;
+    sales.forEach(s => {
+      const charged = Number(s.charged) || 0, cost = Number(s.cost) || 0, profit = typeof s.netProfit === 'number' ? s.netProfit : charged - cost;
+      totalRevenue += charged; totalProfit += profit; if (s.status === 'Entregue') deliveredCount++; else openCount++;
+    });
+    document.getElementById('saleStatRevenue').textContent = formatBRL(totalRevenue);
+    const profitEl = document.getElementById('saleStatProfit'); profitEl.textContent = formatBRL(totalProfit); profitEl.style.color = totalProfit >= 0 ? 'var(--success)' : 'var(--danger)';
+    document.getElementById('saleStatDelivered').textContent = deliveredCount; document.getElementById('saleStatOpen').textContent = openCount;
+    const filtered = getFilteredSales(), container = document.getElementById('salesList'); if (!container) return;
+    if (!filtered.length) { container.innerHTML = '<div class="card" style="grid-column:1 / -1;color:var(--muted);text-align:center;">Nenhuma venda encontrada para o filtro selecionado.</div>'; return; }
+    container.innerHTML = filtered.map(s => {
+      const charged = Number(s.charged) || 0, cost = Number(s.cost) || 0, profit = typeof s.netProfit === 'number' ? s.netProfit : charged - cost;
+      return `<div class="item-card"><div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><div><div class="item-title">${s.project} (${s.qty || 1}x)</div><div class="item-sub">👤 ${s.client} ${s.contact ? '• ' + s.contact : ''}</div><div class="item-sub">📅 ${s.date || ''}</div></div><span class="status-badge ${getStatusBadgeClass(s.status)}">${s.status || 'Pendente'}</span></div><div class="sale-metrics" style="margin-top:12px;"><div><span>Cobrado</span><strong>${formatBRL(charged)}</strong></div><div><span>Custo</span><strong>${formatBRL(cost)}</strong></div><div><span>Lucro Líq.</span><strong style="color:${profit >= 0 ? 'var(--success)' : 'var(--danger)'}">${formatBRL(profit)}</strong></div></div></div><div class="item-footer"><select onchange="updateSaleStatus(${s.id},this.value)" style="padding:6px 8px;font-size:.8rem;flex:1;"><option value="Pendente" ${s.status === 'Pendente' ? 'selected' : ''}>Pendente</option><option value="Em Produção" ${s.status === 'Em Produção' ? 'selected' : ''}>Em Produção</option><option value="Pronto" ${s.status === 'Pronto' ? 'selected' : ''}>Pronto</option><option value="Entregue" ${s.status === 'Entregue' ? 'selected' : ''}>Entregue</option></select><button class="btn btn-danger btn-sm" onclick="deleteSale(${s.id})">Excluir</button></div></div>`;
+    }).join('');
+  }
+  function exportData() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = `all3d-estoque-vendas-${new Date().toISOString().slice(0,10)}.json`; a.click(); URL.revokeObjectURL(url);
+  }
+  function importData(event) {
+    const file = event.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        if (parsed.filaments && parsed.accessories) {
+          state = { ...createDefaultState(), ...parsed, sales: Array.isArray(parsed.sales) ? parsed.sales : [], settings: { ...createDefaultState().settings, ...(parsed.settings || {}) } };
+          saveData(); alert('Backup restaurado e sincronizado com RLS na nuvem!');
+        }
+      } catch (err) { alert('Arquivo de backup inválido.'); }
+    };
+    reader.readAsText(file);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && supabaseClient && currentUser && !isPasswordRecoveryFlow) forcePullCloud();
+  });
+  loadData();
+</script>
+</body>
+</html>
